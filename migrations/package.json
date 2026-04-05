@@ -1,0 +1,20 @@
+{
+  "name": "edtech-migrations",
+  "version": "1.0.0",
+  "description": "Database migrations for EdTech system",
+  "scripts": {
+    "migrate": "sequelize-cli db:migrate --config config/database.js --migrations-path migrations",
+    "migrate:undo": "sequelize-cli db:migrate:undo --config config/database.js --migrations-path migrations",
+    "migrate:undo:all": "sequelize-cli db:migrate:undo:all --config config/database.js --migrations-path migrations",
+    "seed": "sequelize-cli db:seed:all --config config/database.js --seeders-path seeders"
+  },
+  "dependencies": {
+    "dotenv": "^16.3.1",
+    "pg": "^8.11.3",
+    "pg-hstore": "^2.3.4",
+    "sequelize": "^6.35.2"
+  },
+  "devDependencies": {
+    "sequelize-cli": "^6.6.2"
+  }
+}

@@ -1,0 +1,233 @@
+version: '3.9'
+
+networks:
+  edtech-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
+
+services:
+  # ─── Database ───────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: edtech-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - edtech-network
+
+  # ─── Cache ──────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: edtech-redis
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - edtech-network
+
+  # ─── Message Queue ───────────────────────────────────────────
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: edtech-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    networks:
+      - edtech-network
+
+  # ─── Hasura GraphQL Engine ───────────────────────────────────
+  hasura:
+    image: hasura/graphql-engine:v2.36.0
+    container_name: edtech-hasura
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HASURA_GRAPHQL_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      HASURA_GRAPHQL_ENABLE_CONSOLE: "true"
+      HASURA_GRAPHQL_DEV_MODE: "true"
+      HASURA_GRAPHQL_ENABLED_LOG_TYPES: startup, http-log, webhook-log, websocket-log, query-log
+      HASURA_GRAPHQL_ADMIN_SECRET: ${HASURA_ADMIN_SECRET}
+      HASURA_GRAPHQL_JWT_SECRET: '{"type":"HS256","key":"${JWT_SECRET}"}'
+      HASURA_GRAPHQL_UNAUTHORIZED_ROLE: anonymous
+      HASURA_GRAPHQL_CORS_DOMAIN: "*"
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    networks:
+      - edtech-network
+
+  # ─── auth-api ───────────────────────────────────────────────
+  auth-api:
+    build:
+      context: ./auth-api
+      dockerfile: Dockerfile
+    container_name: edtech-auth-api
+    restart: unless-stopped
+    env_file: ./auth-api/.env
+    ports:
+      - "8200:8200"
+    depends_on:
+      hasura:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - edtech-network
+
+  # ─── course-api ─────────────────────────────────────────────
+  course-api:
+    build:
+      context: ./course-api
+      dockerfile: Dockerfile
+    container_name: edtech-course-api
+    restart: unless-stopped
+    env_file: ./course-api/.env
+    ports:
+      - "8201:8201"
+    depends_on:
+      hasura:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - edtech-network
+
+  # ─── tuition-api ────────────────────────────────────────────
+  tuition-api:
+    build:
+      context: ./tuition-api
+      dockerfile: Dockerfile
+    container_name: edtech-tuition-api
+    restart: unless-stopped
+    env_file: ./tuition-api/.env
+    ports:
+      - "8202:8202"
+    depends_on:
+      hasura:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - edtech-network
+
+  # ─── accounting-api ─────────────────────────────────────────
+  accounting-api:
+    build:
+      context: ./accounting-api
+      dockerfile: Dockerfile
+    container_name: edtech-accounting-api
+    restart: unless-stopped
+    env_file: ./accounting-api/.env
+    ports:
+      - "8203:8203"
+    depends_on:
+      hasura:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - edtech-network
+
+  # ─── notification-api ───────────────────────────────────────
+  notification-api:
+    build:
+      context: ./notification-api
+      dockerfile: Dockerfile
+    container_name: edtech-notification-api
+    restart: unless-stopped
+    env_file: ./notification-api/.env
+    ports:
+      - "8204:8204"
+    depends_on:
+      hasura:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - edtech-network
+
+  # ─── frontend ───────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: edtech-frontend
+    restart: unless-stopped
+    env_file: ./frontend/.env.local
+    ports:
+      - "3000:3000"
+    depends_on:
+      - auth-api
+      - course-api
+      - tuition-api
+      - accounting-api
+    networks:
+      - edtech-network
+
+  # ─── Nginx (API Gateway) ─────────────────────────────────────
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: edtech-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+    depends_on:
+      - auth-api
+      - course-api
+      - tuition-api
+      - accounting-api
+      - notification-api
+      - frontend
+    networks:
+      - edtech-network
