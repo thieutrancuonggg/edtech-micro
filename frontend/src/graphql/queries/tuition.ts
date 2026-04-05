@@ -41,6 +41,10 @@ export const GET_MY_TRANSACTIONS = gql`
       ref_no
       paid_at
       created_at
+      fee_record {
+        id
+        fee_plan { id name }
+      }
     }
     transactions_aggregate(where: { student_id: { _eq: $studentId } }) {
       aggregate { count sum { amount } }
